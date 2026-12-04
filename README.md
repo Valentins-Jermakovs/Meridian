@@ -1,8 +1,6 @@
 <div align="center">
 
-![Meridian](./banner.png)
-
-# Meridian
+![Meridian](./meridian_banner.png)
 
 [![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.141.1-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
