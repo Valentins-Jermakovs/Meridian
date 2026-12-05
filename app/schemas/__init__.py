@@ -1,30 +1,12 @@
-"""
-The schemas define request and response structures for authentication,
-tokens, users, system metrics, and audit logs.
-"""
-
-
-# ==============================
-# Authentication schemas
-# ==============================
+"""Schema exports for authentication, tokens, users, metrics, and audit logs."""
 
 from .auth import (
     LoginRequest,
     TokenResponse,
 )
 
-
-# ==============================
-# Token schemas
-# ==============================
-
 from .refresh_token import RefreshTokenRequest
 from .token import TokenCleanupResponse
-
-
-# ==============================
-# User schemas
-# ==============================
 
 from .user import (
     UserAdminUpdate,
@@ -38,17 +20,7 @@ from .user import (
     UserStatisticsResponse,
 )
 
-
-# ==============================
-# Metrics schemas
-# ==============================
-
 from .metrics import SystemMetricsResponse
-
-
-# ==============================
-# Audit schemas
-# ==============================
 
 from .audit import (
     AuditLogListItem,

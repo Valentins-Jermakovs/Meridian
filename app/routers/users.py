@@ -1,25 +1,8 @@
-
-# ==============================
-# Standard library imports
-# ==============================
-
 from typing import Annotated
-
-# ==============================
-# Third-party imports
-# ==============================
 
 from fastapi import APIRouter, Depends, Query
 
-# ==============================
-# Application facades
-# ==============================
-
 from facades.user import UserFacade
-
-# ==============================
-# Application schemas
-# ==============================
 
 from schemas import (
     UserAdminUpdate,
@@ -30,30 +13,17 @@ from schemas import (
     UserStatisticsResponse,
 )
 
-# ==============================
-# Router dependencies
-# ==============================
-
 from routers.dependencies import (
     get_user_facade,
     jwt_auth,
 )
 
 
-# ==============================
-# Users router
-# ==============================
-
 router = APIRouter(
     prefix="/users",
     tags=["Users"],
 )
 
-
-# ==============================
-# Search users
-# Administrator only
-# ==============================
 
 @router.get(
     "/",
@@ -73,17 +43,13 @@ async def search_users(
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> UserListResponse:
     """Search users with pagination."""
+
     return await facade.search(
         query=query,
         page=page,
         page_size=page_size,
     )
 
-
-# ==============================
-# User statistics
-# Administrator only
-# ==============================
 
 @router.get(
     "/stats",
@@ -100,13 +66,9 @@ async def get_user_statistics(
     ],
 ) -> UserStatisticsResponse:
     """Return aggregated user statistics."""
+
     return await facade.get_statistics()
 
-
-# ==============================
-# User registration statistics
-# Administrator only
-# ==============================
 
 @router.get(
     "/stats/registrations",
@@ -124,15 +86,11 @@ async def get_user_registration_statistics(
     year: int | None = Query(default=None, ge=2000, le=2100),
 ) -> UserRegistrationStatisticsResponse:
     """Return monthly registration statistics for a year."""
+
     return await facade.get_registration_statistics(
         year=year,
     )
 
-
-# ==============================
-# Current user profile
-# Authenticated users
-# ==============================
 
 @router.get(
     "/me",
@@ -148,16 +106,12 @@ async def get_current_user(
         Depends(get_user_facade),
     ],
 ) -> UserResponse:
-    """Return the profile of the authenticated user."""
+    """Return the authenticated user's profile."""
+
     return await facade.get_by_id(
         user_id=int(current_user["sub"]),
     )
 
-
-# ==============================
-# Update current user profile
-# Authenticated users
-# ==============================
 
 @router.patch(
     "/me",
@@ -175,16 +129,12 @@ async def update_current_user(
     ],
 ) -> UserResponse:
     """Update the authenticated user's profile."""
+
     return await facade.update_self(
         user_id=int(current_user["sub"]),
         data=data,
     )
 
-
-# ==============================
-# Get user by ID
-# Administrator only
-# ==============================
 
 @router.get(
     "/{user_id}",
@@ -201,16 +151,12 @@ async def get_user_by_id(
         Depends(get_user_facade),
     ],
 ) -> UserResponse:
-    """Return a user's profile by ID."""
+    """Retrieve a user by ID."""
+
     return await facade.get_by_id(
         user_id=user_id,
     )
 
-
-# ==============================
-# Update user by administrator
-# Administrator only
-# ==============================
 
 @router.patch(
     "/{user_id}",
@@ -229,6 +175,7 @@ async def update_user_by_admin(
     ],
 ) -> UserResponse:
     """Update a user's profile with administrator privileges."""
+
     return await facade.update_by_admin(
         admin_id=int(current_user["sub"]),
         user_id=user_id,
