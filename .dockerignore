@@ -1,49 +1,21 @@
-# ==============================
-# Environment Files
-# ==============================
-
+# Environment
 .env
 .env.*
 !.env.example
 
-
-# ==============================
-# Python Files
-# ==============================
-
+# Python
 __pycache__/
 *.py[cod]
-*.pyo
 
-
-# ==============================
-# Virtual Environment
-# ==============================
-
+# Virtual environments
 .venv/
 venv/
 
-
-# ==============================
-# Development Files
-# ==============================
-
+# Development caches
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 
-
-# ==============================
-# IDE Files
-# ==============================
-
+# IDE
 .vscode/
 .idea/
-
-
-# ==============================
-# Git
-# ==============================
-
-.git/
-.gitignore

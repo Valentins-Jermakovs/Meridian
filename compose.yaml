@@ -1,10 +1,4 @@
-
 services:
-
-  # ==============================
-  # PostgreSQL
-  # ==============================
-
   postgres:
     image: postgres:18
     restart: unless-stopped
@@ -21,11 +15,7 @@ services:
       - postgres_data:/var/lib/postgresql
 
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"
-        ]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -34,11 +24,6 @@ services:
       back_end:
         aliases:
           - meridian-postgres
-
-
-  # ==============================
-  # Redis
-  # ==============================
 
   redis:
     image: redis:8
@@ -56,12 +41,7 @@ services:
       - redis_data:/data
 
     healthcheck:
-      test:
-        [
-          "CMD",
-          "redis-cli",
-          "ping"
-        ]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -70,11 +50,6 @@ services:
       back_end:
         aliases:
           - meridian-redis
-
-
-  # ==============================
-  # Meridian API
-  # ==============================
 
   api:
     build:
@@ -113,11 +88,6 @@ services:
         aliases:
           - meridian-api
 
-
-  # ==============================
-  # pgAdmin
-  # ==============================
-
   pgadmin:
     image: dpage/pgadmin4:latest
     restart: unless-stopped
@@ -140,19 +110,11 @@ services:
       - back_end
 
 
-# ==============================
-# Persistent Volumes
-# ==============================
-
 volumes:
   postgres_data:
   redis_data:
   pgadmin_data:
 
-
-# ==============================
-# External Network
-# ==============================
 
 networks:
   back_end:

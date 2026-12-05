@@ -1,12 +1,4 @@
-"""
-The utilities provide functionality for JWT authentication, password management,
-refresh tokens, data normalization, and Redis caching.
-"""
-
-
-# ==============================
-# Utility imports
-# ==============================
+"""Utility exports for authentication, tokens, normalization, and caching."""
 
 from .jwt import JWTManager
 from .jwt_auth import JWTAuth
