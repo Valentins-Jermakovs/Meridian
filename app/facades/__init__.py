@@ -1,12 +1,4 @@
-"""
-This module contains facade classes that provide simple interfaces
-for authentication, user, and audit log-related functionality.
-"""
-
-
-# ==============================
-# Facade imports
-# ==============================
+"""Facade exports for authentication, users, and audit logs."""
 
 from .audit import AuditLogFacade
 from .auth import AuthFacade

@@ -1,12 +1,4 @@
-"""
-The models represent users, roles, refresh tokens, user-role relationships,
-and audit logs.
-"""
-
-
-# ==============================
-# Model imports
-# ==============================
+"""Model exports for users, roles, tokens, and audit logs."""
 
 from .audit_log import AuditAction, AuditLog
 from .refresh_token import RefreshToken

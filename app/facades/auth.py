@@ -1,19 +1,6 @@
-
-# ==============================
-# Third-party imports
-# ==============================
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# ==============================
-# Application configuration
-# ==============================
-
 from config.config import settings
-
-# ==============================
-# Application repositories
-# ==============================
 
 from repositories import (
     AuditLogRepository,
@@ -21,10 +8,6 @@ from repositories import (
     RoleRepository,
     UserRepository,
 )
-
-# ==============================
-# Application schemas
-# ==============================
 
 from schemas import (
     LoginRequest,
@@ -35,10 +18,6 @@ from schemas import (
     UserResponse,
 )
 
-# ==============================
-# Application services
-# ==============================
-
 from services import (
     AuditLogService,
     LoginService,
@@ -48,10 +27,6 @@ from services import (
     TokenCleanupService,
 )
 
-# ==============================
-# Application utilities
-# ==============================
-
 from utils import (
     DataNormalizer,
     JWTManager,
@@ -59,10 +34,6 @@ from utils import (
     RefreshTokenManager,
 )
 
-
-# ==============================
-# Authentication facade
-# ==============================
 
 class AuthFacade:
     """Coordinate authentication services and their dependencies."""
@@ -74,35 +45,19 @@ class AuthFacade:
     ) -> None:
         """Initialize authentication services."""
 
-        # ==============================
-        # Repositories
-        # ==============================
-
         user_repository = UserRepository(session)
         role_repository = RoleRepository(session)
         refresh_token_repository = RefreshTokenRepository(session)
         audit_log_repository = AuditLogRepository(session)
 
-        # ==============================
-        # Audit log service
-        # ==============================
-
-        # The service retrieves the shared Redis cache internally.
+        # The shared Redis cache is resolved internally by the service.
         audit_log_service = AuditLogService(
             audit_log_repository=audit_log_repository,
         )
 
-        # ==============================
-        # Shared utilities
-        # ==============================
-
         normalizer = DataNormalizer()
         password_manager = PasswordManager()
         refresh_token_manager = RefreshTokenManager()
-
-        # ==============================
-        # Registration service
-        # ==============================
 
         self.registration_service = RegistrationService(
             user_repository=user_repository,
@@ -111,10 +66,6 @@ class AuthFacade:
             password_manager=password_manager,
         )
         self.registration_service.audit_log_service = audit_log_service
-
-        # ==============================
-        # Login service
-        # ==============================
 
         self.login_service = LoginService(
             user_repository=user_repository,
@@ -127,10 +78,6 @@ class AuthFacade:
         )
         self.login_service.audit_log_service = audit_log_service
 
-        # ==============================
-        # Refresh token service
-        # ==============================
-
         self.refresh_token_service = RefreshTokenService(
             user_repository=user_repository,
             refresh_token_repository=refresh_token_repository,
@@ -140,19 +87,11 @@ class AuthFacade:
         )
         self.refresh_token_service.audit_log_service = audit_log_service
 
-        # ==============================
-        # Logout service
-        # ==============================
-
         self.logout_service = LogoutService(
             refresh_token_repository=refresh_token_repository,
             refresh_token_manager=refresh_token_manager,
         )
         self.logout_service.audit_log_service = audit_log_service
-
-        # ==============================
-        # Token cleanup service
-        # ==============================
 
         self.token_cleanup_service = TokenCleanupService(
             refresh_token_repository=refresh_token_repository,
@@ -160,65 +99,47 @@ class AuthFacade:
         )
         self.token_cleanup_service.audit_log_service = audit_log_service
 
-    # ==============================
-    # User registration
-    # ==============================
-
     async def register(
         self,
         data: UserCreate,
     ) -> UserResponse:
         """Register a new user."""
-        return await self.registration_service.register(data)
 
-    # ==============================
-    # User login
-    # ==============================
+        return await self.registration_service.register(data)
 
     async def login(
         self,
         data: LoginRequest,
     ) -> TokenResponse:
         """Authenticate a user and issue tokens."""
-        return await self.login_service.login(data)
 
-    # ==============================
-    # Refresh token rotation
-    # ==============================
+        return await self.login_service.login(data)
 
     async def refresh(
         self,
         data: RefreshTokenRequest,
     ) -> TokenResponse:
         """Rotate a refresh token."""
-        return await self.refresh_token_service.rotate(data)
 
-    # ==============================
-    # Logout current session
-    # ==============================
+        return await self.refresh_token_service.rotate(data)
 
     async def logout(
         self,
         data: RefreshTokenRequest,
     ) -> None:
         """Log out the current refresh-token session."""
-        await self.logout_service.logout(data)
 
-    # ==============================
-    # Logout all user sessions
-    # ==============================
+        await self.logout_service.logout(data)
 
     async def logout_all(
         self,
         user_id: int,
     ) -> None:
         """Log out all sessions belonging to a user."""
-        await self.logout_service.logout_all(user_id)
 
-    # ==============================
-    # Refresh token cleanup
-    # ==============================
+        await self.logout_service.logout_all(user_id)
 
     async def cleanup_tokens(self) -> TokenCleanupResponse:
         """Remove expired and old revoked refresh tokens."""
+
         return await self.token_cleanup_service.cleanup()

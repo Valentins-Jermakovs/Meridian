@@ -1,12 +1,4 @@
-"""
-The repositories provide data access operations for users, roles,
-refresh tokens, and audit logs.
-"""
-
-
-# ==============================
-# Repository imports
-# ==============================
+"""Repository exports for users, roles, tokens, and audit logs."""
 
 from .audit_log import AuditLogRepository
 from .refresh_token import RefreshTokenRepository

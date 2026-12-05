@@ -1,75 +1,30 @@
-# ==============================
-# Repository Imports
-# ==============================
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from sqlmodel import (
-    delete, 
-    func, 
-    or_, 
-    select
-)
+from sqlmodel import delete, func, or_, select
 
-from models import (
-    User,
-    UserRole,
-    Role,
-)
+from models import Role, User, UserRole
 
-
-# ==============================
-# UserRepository
-# ==============================
 
 class UserRepository:
-    """
-    A repository for user data storage and retrieval.
-    
-    Attributes:
-        session (AsyncSession): The asynchronous database session.
-    """
-
+    """Handle user database operations."""
 
     def __init__(
         self,
         session: AsyncSession,
     ):
-        """
-        Initializes the repository with an asynchronous database session.
-        
-        Args:
-            session (AsyncSession): The asynchronous database session.
-        """
-        # Datu bāzes sesija
+        """Initialize the repository."""
+
         self.session = session
 
-
-    # ==============================
-    # Commit Changes to Database
-    # ==============================
-
     async def commit(self):
-        """
-        Commits the changes to the database.
-        """
+        """Commit pending database changes."""
+
         await self.session.commit()
 
-
-    # ==============================
-    # Rollback Changes to Database
-    # ==============================
-
     async def rollback(self):
-        """
-        Rolls back the changes to the database.
-        """
+        """Rollback pending database changes."""
+
         await self.session.rollback()
-
-
-    # ==============================
-    # Search Users
-    # ==============================
 
     async def search(
         self,
@@ -77,391 +32,200 @@ class UserRepository:
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[User], int]:
-        """
-        Searches users by their username, email, or full name.
-        
-        Args:
-            query (str | None): The search query. Defaults to None.
-            page (int): The page number. Defaults to 1.
-            page_size (int): The page size. Defaults to 20.
-        
-        Returns:
-            tuple[list[User], int]: A tuple containing the list of users and the total count.
-        """
-        offset = (
-            (page - 1)
-            * page_size
-        )
+        """Search users with pagination."""
 
-        statement = select(
-            User
-        )
+        filters = []
 
         if query:
-            search_query = (
-                f"%{query.strip()}%"
-            )
+            search_query = f"%{query.strip()}%"
 
-            statement = statement.where(
-                User.username.ilike(
-                    search_query
-                )
-                | User.full_name.ilike(
-                    search_query
-                )
-                | User.email.ilike(
-                    search_query
+            filters.append(
+                or_(
+                    User.username.ilike(search_query),
+                    User.full_name.ilike(search_query),
+                    User.email.ilike(search_query),
                 )
             )
 
-        count_statement = select(
-            func.count()
-        ).select_from(
-            statement.subquery()
+        count_result = await self.session.execute(
+            select(func.count(User.id)).where(*filters)
         )
-
-        total_result = (
-            await self.session.execute(
-                count_statement
-            )
-        )
-
-        total = (
-            total_result.scalar_one()
-        )
+        total = count_result.one()[0]
 
         statement = (
-            statement
+            select(User)
+            .where(*filters)
             .order_by(User.id)
-            .offset(offset)
+            .offset((page - 1) * page_size)
             .limit(page_size)
         )
 
-        result = (
-            await self.session.execute(
-                statement
-            )
-        )
+        result = await self.session.execute(statement)
 
-        users = list(
-            result.scalars().all()
-        )
+        users = [row[0] for row in result.all()]
 
         return users, total
 
+    async def _get_user(self, *conditions) -> User | None:
+        """Retrieve a user using the specified conditions."""
 
-    # ==============================
-    # Get User by ID
-    # ==============================
+        result = await self.session.execute(
+            select(User).where(*conditions)
+        )
+
+        row = result.one_or_none()
+
+        return row[0] if row is not None else None
 
     async def get_by_id(
         self,
         user_id: int,
     ) -> User | None:
-        """
-        Gets a user by their ID.
-        
-        Args:
-            user_id (int): The ID of the user.
-        
-        Returns:
-            User | None: The user if found, otherwise None.
-        """
-        result = (
-            await self.session.execute(
-                select(User).where(
-                    User.id == user_id
-                )
-            )
+        """Retrieve a user by ID."""
+
+        return await self._get_user(
+            User.id == user_id
         )
-
-        return result.scalar_one_or_none()
-
-
-    # ==============================
-    # Get User by Login
-    # ==============================
 
     async def get_by_login(
         self,
         login: str,
     ) -> User | None:
-        """
-        Gets a user by their username or email.
-        
-        Args:
-            login (str): The username or email of the user.
-        
-        Returns:
-            User | None: The user if found, otherwise None.
-        """
-        result = (
-            await self.session.execute(
-                select(User).where(
-                    or_(
-                        User.username == login,
-                        User.email == login,
-                    )
-                )
+        """Retrieve a user by username or email."""
+
+        return await self._get_user(
+            or_(
+                User.username == login,
+                User.email == login,
             )
         )
-
-        return result.scalar_one_or_none()
-
-
-    # ==============================
-    # Get User by Email
-    # ==============================
 
     async def get_by_email(
         self,
         email: str,
     ) -> User | None:
-        """
-        Gets a user by their email.
-        
-        Args:
-            email (str): The email of the user.
-        
-        Returns:
-            User | None: The user if found, otherwise None.
-        """
-        result = (
-            await self.session.execute(
-                select(User).where(
-                    User.email == email
-                )
-            )
+        """Retrieve a user by email."""
+
+        return await self._get_user(
+            User.email == email
         )
-
-        return result.scalar_one_or_none()
-
-
-    # ==============================
-    # Get User by Username
-    # ==============================
 
     async def get_by_username(
         self,
         username: str,
     ) -> User | None:
-        """
-        Gets a user by their username.
-        
-        Args:
-            username (str): The username of the user.
-        
-        Returns:
-            User | None: The user if found, otherwise None.
-        """
-        result = (
-            await self.session.execute(
-                select(User).where(
-                    User.username == username
-                )
-            )
+        """Retrieve a user by username."""
+
+        return await self._get_user(
+            User.username == username
         )
-
-        return result.scalar_one_or_none()
-
-
-    # ==============================
-    # Get Roles of a User
-    # ==============================
 
     async def get_roles(
         self,
         user_id: int,
     ) -> list[str]:
-        """
-        Gets the roles of a user.
-        
-        Args:
-            user_id (int): The ID of the user.
-        
-        Returns:
-            list[str]: The list of role names.
-        """
-        result = (
-            await self.session.execute(
-                select(Role.name)
-                .join(
-                    UserRole,
-                    Role.id == UserRole.role_id,
-                )
-                .where(
-                    UserRole.user_id == user_id
-                )
+        """Retrieve the role names assigned to a user."""
+
+        result = await self.session.execute(
+            select(Role.name)
+            .join(
+                UserRole,
+                Role.id == UserRole.role_id,
+            )
+            .where(
+                UserRole.user_id == user_id
             )
         )
 
-        return list(
-            result.scalars().all()
-        )
-
-
-    # ==============================
-    # Create a User
-    # ==============================
+        return [row[0] for row in result.all()]
 
     async def create(
         self,
         user: User,
     ) -> User:
-        """
-        Creates a new user.
-        
-        Args:
-            user (User): The user to be created.
-        
-        Returns:
-            User: The newly created user.
-        """
-        self.session.add(
-            user
-        )
+        """Create a user."""
+
+        self.session.add(user)
 
         await self.session.flush()
-        await self.session.refresh(
-            user
-        )
+        await self.session.refresh(user)
 
         return user
-
-
-    # ==============================
-    # Update a User
-    # ==============================
 
     async def update(
         self,
         user: User,
     ) -> User:
-        """
-        Updates an existing user.
-        
-        Args:
-            user (User): The user to be updated.
-        
-        Returns:
-            User: The updated user.
-        """
-        self.session.add(
-            user
-        )
+        """Update an existing user."""
+
+        self.session.add(user)
 
         await self.session.flush()
-        await self.session.refresh(
-            user
-        )
+        await self.session.refresh(user)
 
         return user
-
-
-    # ==============================
-    # Add Role to a User
-    # ==============================
 
     async def add_role(
         self,
         user_id: int,
         role_id: int,
     ) -> UserRole:
-        """
-        Adds a role to a user.
-        
-        Args:
-            user_id (int): The ID of the user.
-            role_id (int): The ID of the role.
-        
-        Returns:
-            UserRole: The newly created user-role relationship.
-        """
+        """Assign a role to a user."""
+
         user_role = UserRole(
             user_id=user_id,
             role_id=role_id,
         )
 
-        self.session.add(
-            user_role
-        )
+        self.session.add(user_role)
 
         await self.session.flush()
 
         return user_role
-
-
-    # ==============================
-    # Set Roles of a User
-    # ==============================
 
     async def set_roles(
         self,
         user_id: int,
         role_ids: list[int],
     ) -> None:
-        """
-        Sets the roles of a user.
-        
-        Args:
-            user_id (int): The ID of the user.
-            role_ids (list[int]): The list of role IDs.
-        """
-        # Esošo lomu dzēšana
+        """Replace the roles assigned to a user."""
+
         await self.session.execute(
             delete(UserRole).where(
                 UserRole.user_id == user_id
             )
         )
 
-        # Jauno lomu pievienošana
-        for role_id in role_ids:
-            self.session.add(
+        self.session.add_all(
+            [
                 UserRole(
                     user_id=user_id,
                     role_id=role_id,
                 )
-            )
+                for role_id in role_ids
+            ]
+        )
 
         await self.session.flush()
-
-
-    # ==============================
-    # Get User Statistics
-    # ==============================
 
     async def get_statistics(
         self,
     ) -> dict[str, int]:
-        """
-        Returns user statistics.
-
-        Returns:
-            dict[str, int]:
-                Total, active, and blocked user counts.
-        """
+        """Retrieve aggregated user statistics."""
 
         statement = select(
             func.count(User.id),
-            func.count(
-                User.id
-            ).filter(
+            func.count(User.id).filter(
                 User.is_active.is_(True)
             ),
-            func.count(
-                User.id
-            ).filter(
+            func.count(User.id).filter(
                 User.is_active.is_(False)
             ),
         )
 
-        result = await self.session.execute(
-            statement
-        )
+        result = await self.session.execute(statement)
 
-        total, active, blocked = (
-            result.one()
-        )
+        total, active, blocked = result.one()
 
         return {
             "total": total,
@@ -469,76 +233,43 @@ class UserRepository:
             "blocked": blocked,
         }
 
-
-    # ==============================
-    # Get User Registration Statistics
-    # ==============================
-
     async def get_registration_statistics(
         self,
         year: int,
     ) -> list[dict[str, int | str]]:
-        """
-        Returns the number of user registrations for each month
-        of the specified year.
+        """Retrieve monthly registration statistics."""
 
-        Args:
-            year (int):
-                Year for which statistics are requested.
+        month_expression = func.extract(
+            "month",
+            User.created_at,
+        )
 
-        Returns:
-            list[dict[str, int | str]]:
-                Monthly registration statistics.
-        """
+        year_expression = func.extract(
+            "year",
+            User.created_at,
+        )
 
         statement = (
             select(
-                func.extract(
-                    "month",
-                    User.created_at,
-                ).label("month"),
-                func.count(
-                    User.id
-                ).label("registrations"),
+                month_expression.label("month"),
+                func.count(User.id).label("registrations"),
             )
-            .where(
-                func.extract(
-                    "year",
-                    User.created_at,
-                ) == year
-            )
-            .group_by(
-                func.extract(
-                    "month",
-                    User.created_at,
-                )
-            )
-            .order_by(
-                func.extract(
-                    "month",
-                    User.created_at,
-                )
-            )
+            .where(year_expression == year)
+            .group_by(month_expression)
+            .order_by(month_expression)
         )
 
-        result = await self.session.execute(
-            statement
-        )
-
-        rows = result.all()
+        result = await self.session.execute(statement)
 
         registrations_by_month = {
             int(row.month): int(row.registrations)
-            for row in rows
+            for row in result.all()
         }
 
         return [
             {
                 "month": month,
-                "registrations": registrations_by_month.get(
-                    month,
-                    0,
-                ),
+                "registrations": registrations_by_month.get(month, 0),
             }
             for month in range(1, 13)
         ]
