@@ -1,49 +1,19 @@
-
-# ==============================
-# Standard library imports
-# ==============================
-
 import csv
 import io
-from math import ceil
 
-# ==============================
-# Third-party imports
-# ==============================
+from math import ceil
 
 from fastapi import HTTPException
 
-# ==============================
-# Application models
-# ==============================
-
 from models import AuditAction, AuditLog
-
-# ==============================
-# Application repositories
-# ==============================
-
 from repositories import AuditLogRepository
-
-# ==============================
-# Application schemas
-# ==============================
-
 from schemas import (
     AuditLogListItem,
     AuditLogListResponse,
 )
 
-# ==============================
-# Application configuration
-# ==============================
-
 from config.redis import get_redis_cache
 
-
-# ==============================
-# Audit log service
-# ==============================
 
 class AuditLogService:
     """Create, search, cache, and export audit log entries."""
@@ -53,14 +23,9 @@ class AuditLogService:
         audit_log_repository: AuditLogRepository,
     ) -> None:
         """Initialize the audit log service."""
+
         self.audit_log_repository = audit_log_repository
-
-        # Use the shared Redis cache.
         self.redis_cache = get_redis_cache()
-
-    # ==============================
-    # Create audit log entry
-    # ==============================
 
     async def create(
         self,
@@ -70,6 +35,7 @@ class AuditLogService:
         success: bool = True,
     ) -> AuditLog:
         """Create and save an audit log entry."""
+
         try:
             audit_log = AuditLog(
                 user_id=user_id,
@@ -78,9 +44,7 @@ class AuditLogService:
                 success=success,
             )
 
-            audit_log = await self.audit_log_repository.create(
-                audit_log
-            )
+            audit_log = await self.audit_log_repository.create(audit_log)
 
             await self.audit_log_repository.commit()
 
@@ -94,10 +58,6 @@ class AuditLogService:
                 detail="Failed to create audit log",
             ) from None
 
-    # ==============================
-    # Search audit logs
-    # ==============================
-
     async def search(
         self,
         query: str | None = None,
@@ -109,7 +69,6 @@ class AuditLogService:
     ) -> AuditLogListResponse:
         """Search audit logs with pagination and Redis caching."""
 
-        # Validate pagination parameters.
         if page < 1:
             raise HTTPException(
                 status_code=400,
@@ -128,33 +87,28 @@ class AuditLogService:
                 detail="Page size cannot exceed 100",
             )
 
-        # Normalize the search query.
-        if query is not None:
-            query = query.strip()
+        query = query.strip() if query else None
+        query = query or None
 
-            if not query:
-                query = None
-
-        # Build a cache key from the search parameters.
-        cache_key = (
-            "audit:search:"
-            f"{query or 'all'}:"
-            f"{user_id if user_id is not None else 'all'}:"
-            f"{action.value if action else 'all'}:"
-            f"{'true' if success is True else 'false' if success is False else 'all'}:"
-            f"{page}:"
-            f"{page_size}"
+        success_key = (
+            str(success).lower()
+            if success is not None
+            else "all"
         )
 
-        # Return cached results when available.
+        cache_key = (
+            f"audit:search:{query or 'all'}:"
+            f"{user_id if user_id is not None else 'all'}:"
+            f"{action.value if action is not None else 'all'}:"
+            f"{success_key}:"
+            f"{page}:{page_size}"
+        )
+
         cached_result = await self.redis_cache.get(cache_key)
 
         if cached_result is not None:
-            return AuditLogListResponse.model_validate(
-                cached_result
-            )
+            return AuditLogListResponse.model_validate(cached_result)
 
-        # Query PostgreSQL.
         logs, total = await self.audit_log_repository.search(
             query=query,
             user_id=user_id,
@@ -164,7 +118,6 @@ class AuditLogService:
             page_size=page_size,
         )
 
-        # Convert database records into response items.
         items = [
             AuditLogListItem(
                 id=log.id,
@@ -186,7 +139,6 @@ class AuditLogService:
             pages=ceil(total / page_size),
         )
 
-        # Cache search results briefly.
         await self.redis_cache.set(
             cache_key,
             response.model_dump(mode="json"),
@@ -194,10 +146,6 @@ class AuditLogService:
         )
 
         return response
-
-    # ==============================
-    # Export audit logs
-    # ==============================
 
     async def export_csv(
         self,
@@ -207,14 +155,11 @@ class AuditLogService:
         success: bool | None = None,
     ) -> bytes:
         """Export filtered audit logs as a UTF-8 CSV file."""
-        if query is not None:
-            query = query.strip()
 
-            if not query:
-                query = None
+        query = query.strip() if query else None
+        query = query or None
 
         try:
-            # Retrieve matching audit log entries.
             logs = await self.audit_log_repository.export(
                 query=query,
                 user_id=user_id,
@@ -222,7 +167,6 @@ class AuditLogService:
                 success=success,
             )
 
-            # Build the CSV file in memory.
             output = io.StringIO(newline="")
 
             writer = csv.writer(
@@ -243,10 +187,10 @@ class AuditLogService:
                 ]
             )
 
-            # Write rows and protect against CSV formula injection.
             for log in logs:
                 description = log.description
 
+                # Prevent CSV formula injection.
                 if description.startswith(("=", "+", "-", "@")):
                     description = "'" + description
 
@@ -261,10 +205,7 @@ class AuditLogService:
                     ]
                 )
 
-            # Add a UTF-8 BOM for spreadsheet compatibility.
-            csv_content = "\ufeff" + output.getvalue()
-
-            return csv_content.encode("utf-8")
+            return ("\ufeff" + output.getvalue()).encode("utf-8")
 
         except Exception:
             raise HTTPException(

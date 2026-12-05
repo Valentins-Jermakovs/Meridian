@@ -1,31 +1,11 @@
-# ==============================
-# Library Imports
-# ==============================
-
-from datetime import (
-    datetime, 
-    timedelta
-)
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 
-from models import (
-    AuditAction,
-    RefreshToken,
-)
-
-from repositories import (
-    RefreshTokenRepository,
-    UserRepository,
-)
-
-from schemas import (
-    LoginRequest,
-    TokenResponse,
-)
-
+from models import AuditAction, RefreshToken
+from repositories import RefreshTokenRepository, UserRepository
+from schemas import LoginRequest, TokenResponse
 from services import AuditLogService
-
 from utils import (
     DataNormalizer,
     JWTManager,
@@ -34,19 +14,8 @@ from utils import (
 )
 
 
-# ==============================
-# User Authentication Service
-# ==============================
-
 class LoginService:
-    """
-    Provides authentication logic for user login.
-
-    The service validates user credentials, checks account status,
-    generates access and refresh tokens, stores the refresh token,
-    and records successful or failed login attempts in the audit log.
-    """
-
+    """Handle user authentication and token generation."""
 
     def __init__(
         self,
@@ -58,186 +27,80 @@ class LoginService:
         refresh_token_manager: RefreshTokenManager,
         refresh_token_expire_days: int,
     ):
-        """
-        Initializes the user authentication service.
+        """Initialize authentication dependencies."""
 
-        Args:
-            user_repository (UserRepository):
-                Repository used to access user data.
-            refresh_token_repository (RefreshTokenRepository):
-                Repository used to manage refresh tokens.
-            normalizer (DataNormalizer):
-                Utility used to normalize user input.
-            password_manager (PasswordManager):
-                Utility used to verify user passwords.
-            jwt_manager (JWTManager):
-                Utility used to create access tokens.
-            refresh_token_manager (RefreshTokenManager):
-                Utility used to generate and hash refresh tokens.
-            refresh_token_expire_days (int):
-                Number of days before a refresh token expires.
-        """
-
-        # User repository
         self.user_repository = user_repository
-
-        # Refresh token repository
-        self.refresh_token_repository = (
-            refresh_token_repository
-        )
-
-        # Data normalizer
+        self.refresh_token_repository = refresh_token_repository
         self.normalizer = normalizer
-
-        # Password manager
         self.password_manager = password_manager
-
-        # JWT manager
         self.jwt_manager = jwt_manager
+        self.refresh_token_manager = refresh_token_manager
+        self.refresh_token_expire_days = refresh_token_expire_days
 
-        # Refresh token manager
-        self.refresh_token_manager = (
-            refresh_token_manager
-        )
-
-        # Refresh token expiration period
-        self.refresh_token_expire_days = (
-            refresh_token_expire_days
-        )
-
-        # Audit log service
         self.audit_log_service: AuditLogService | None = None
 
+    async def _log_failed_login(
+        self,
+        user_id: int | None,
+        description: str,
+    ) -> None:
+        """Record a failed login attempt."""
 
-    # ==============================
-    # User Login
-    # ==============================
+        if self.audit_log_service is not None:
+            await self.audit_log_service.create(
+                user_id=user_id,
+                action=AuditAction.FAILED_LOGIN,
+                description=description,
+                success=False,
+            )
 
     async def login(
         self,
         data: LoginRequest,
     ) -> TokenResponse:
-        """
-        Authenticates a user and generates authentication tokens.
+        """Authenticate a user and generate access and refresh tokens."""
 
-        The method normalizes the login identifier, validates the
-        user's credentials and account status, creates an access
-        token and refresh token, and records the login attempt.
+        login = self.normalizer.normalize_text(data.login)
 
-        Args:
-            data (LoginRequest): User login credentials.
-
-        Returns:
-            TokenResponse: Generated access and refresh tokens.
-
-        Raises:
-            HTTPException: If the credentials are invalid, the account
-                is inactive, the user ID is missing, or the refresh
-                token cannot be stored.
-        """
-
-        # ==============================
-        # Normalize Input Data
-        # ==============================
-
-        login = self.normalizer.normalize_text(
-            data.login
-        )
-
-        # ==============================
-        # Find User
-        # ==============================
-
-        user = (
-            await self.user_repository.get_by_login(
-                login
-            )
-        )
-
-        # ==============================
-        # User Not Found
-        # ==============================
+        user = await self.user_repository.get_by_login(login)
 
         if user is None:
-
-            # Record failed login attempt
-            if self.audit_log_service is not None:
-
-                await self.audit_log_service.create(
-                    user_id=None,
-                    action=AuditAction.FAILED_LOGIN,
-                    description=(
-                        f"Failed login attempt "
-                        f"for '{login}'"
-                    ),
-                    success=False,
-                )
+            await self._log_failed_login(
+                user_id=None,
+                description=f"Failed login attempt for '{login}'",
+            )
 
             raise HTTPException(
                 status_code=401,
                 detail="Invalid credentials",
             )
 
-        # ==============================
-        # Check User Account Status
-        # ==============================
-
         if not user.is_active:
-
-            # Record failed login attempt
-            if self.audit_log_service is not None:
-
-                await self.audit_log_service.create(
-                    user_id=user.id,
-                    action=AuditAction.FAILED_LOGIN,
-                    description=(
-                        f"Login attempt for "
-                        f"inactive user "
-                        f"'{user.username}'"
-                    ),
-                    success=False,
-                )
+            await self._log_failed_login(
+                user_id=user.id,
+                description=f"Login attempt for inactive user '{user.username}'",
+            )
 
             raise HTTPException(
                 status_code=403,
                 detail="User account is inactive",
             )
 
-        # ==============================
-        # Verify Password
-        # ==============================
-
-        password_valid = (
-            await self.password_manager.verify_password(
-                data.password,
-                user.password_hash,
-            )
+        password_valid = await self.password_manager.verify_password(
+            data.password,
+            user.password_hash,
         )
 
         if not password_valid:
-
-            # Record failed login attempt
-            if self.audit_log_service is not None:
-
-                await self.audit_log_service.create(
-                    user_id=user.id,
-                    action=AuditAction.FAILED_LOGIN,
-                    description=(
-                        f"Invalid password "
-                        f"for user "
-                        f"'{user.username}'"
-                    ),
-                    success=False,
-                )
+            await self._log_failed_login(
+                user_id=user.id,
+                description=f"Invalid password for user '{user.username}'",
+            )
 
             raise HTTPException(
                 status_code=401,
                 detail="Invalid credentials",
             )
-
-        # ==============================
-        # Validate User ID
-        # ==============================
 
         if user.id is None:
             raise HTTPException(
@@ -245,57 +108,22 @@ class LoginService:
                 detail="User ID was not generated",
             )
 
-        # ==============================
-        # Get User Roles
-        # ==============================
+        roles = await self.user_repository.get_roles(user.id)
 
-        roles = await self.user_repository.get_roles(
-            user.id
+        access_token = self.jwt_manager.create_access_token(
+            user_id=user.id,
+            roles=roles,
         )
 
-        # ==============================
-        # Create Access Token
-        # ==============================
+        raw_refresh_token = self.refresh_token_manager.generate_token()
 
-        access_token = (
-            self.jwt_manager.create_access_token(
-                user_id=user.id,
-                roles=roles,
-            )
+        token_hash = self.refresh_token_manager.hash_token(
+            raw_refresh_token
         )
 
-        # ==============================
-        # Generate Refresh Token
-        # ==============================
-
-        raw_refresh_token = (
-            self.refresh_token_manager.generate_token()
+        expires_at = datetime.now() + timedelta(
+            days=self.refresh_token_expire_days
         )
-
-        # ==============================
-        # Hash Refresh Token
-        # ==============================
-
-        token_hash = (
-            self.refresh_token_manager.hash_token(
-                raw_refresh_token
-            )
-        )
-
-        # ==============================
-        # Calculate Token Expiration
-        # ==============================
-
-        expires_at = (
-            datetime.now()
-            + timedelta(
-                days=self.refresh_token_expire_days
-            )
-        )
-
-        # ==============================
-        # Create Refresh Token Model
-        # ==============================
 
         refresh_token = RefreshToken(
             user_id=user.id,
@@ -304,23 +132,10 @@ class LoginService:
         )
 
         try:
-            # ==============================
-            # Save Refresh Token
-            # ==============================
-
-            await self.refresh_token_repository.create(
-                refresh_token
-            )
-
-            # ==============================
-            # Commit Changes
-            # ==============================
-
+            await self.refresh_token_repository.create(refresh_token)
             await self.refresh_token_repository.commit()
 
         except Exception:
-
-            # Roll back the transaction
             await self.refresh_token_repository.rollback()
 
             raise HTTPException(
@@ -328,25 +143,13 @@ class LoginService:
                 detail="Failed to create refresh token",
             )
 
-        # ==============================
-        # Record Successful Login
-        # ==============================
-
         if self.audit_log_service is not None:
-
             await self.audit_log_service.create(
                 user_id=user.id,
                 action=AuditAction.LOGIN,
-                description=(
-                    f"User '{user.username}' "
-                    "successfully logged in"
-                ),
+                description=f"User '{user.username}' successfully logged in",
                 success=True,
             )
-
-        # ==============================
-        # Return Authentication Tokens
-        # ==============================
 
         return TokenResponse(
             access_token=access_token,

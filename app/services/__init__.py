@@ -1,12 +1,4 @@
-"""
-The services handle authentication, user management, audit logging,
-token management, registration, and logout operations.
-"""
-
-
-# ==============================
-# Service imports
-# ==============================
+"""Service exports for authentication, users, audit logs, and tokens."""
 
 from .audit_log import AuditLogService
 from .login import LoginService

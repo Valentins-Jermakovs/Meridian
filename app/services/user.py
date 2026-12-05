@@ -1,44 +1,12 @@
-
-# ==============================
-# Standard library imports
-# ==============================
-
 from datetime import datetime
 from math import ceil
 
-# ==============================
-# Third-party imports
-# ==============================
-
 from fastapi import HTTPException
-
-# ==============================
-# Application configuration
-# ==============================
 
 from config.redis import get_redis_cache
 
-# ==============================
-# Application models
-# ==============================
-
-from models import (
-    AuditAction,
-    User,
-)
-
-# ==============================
-# Application repositories
-# ==============================
-
-from repositories import (
-    RoleRepository,
-    UserRepository,
-)
-
-# ==============================
-# Application schemas
-# ==============================
+from models import AuditAction, User
+from repositories import RoleRepository, UserRepository
 
 from schemas import (
     UserAdminUpdate,
@@ -51,25 +19,10 @@ from schemas import (
     UserStatisticsResponse,
 )
 
-# ==============================
-# Application services
-# ==============================
-
 from services import AuditLogService
 
-# ==============================
-# Application utilities
-# ==============================
+from utils import DataNormalizer, PasswordManager
 
-from utils import (
-    DataNormalizer,
-    PasswordManager,
-)
-
-
-# ==============================
-# User update service
-# ==============================
 
 class UserUpdateService:
     """Manage user profiles, roles, caching, statistics, and audit logging."""
@@ -83,32 +36,23 @@ class UserUpdateService:
     ) -> None:
         """Initialize the user update service."""
 
-        # Repository dependencies.
         self.user_repository = user_repository
         self.role_repository = role_repository
-
-        # Utility dependencies.
         self.normalizer = normalizer
         self.password_manager = password_manager
 
-        # Use the shared Redis cache.
         self.redis_cache = get_redis_cache()
-
-        # The facade connects the audit logging service.
         self.audit_log_service: AuditLogService | None = None
-
-    # ==============================
-    # Create audit log entry
-    # ==============================
 
     async def _audit(
         self,
         user_id: int | None,
         action: AuditAction,
         description: str,
-        success: bool,
+        success: bool = True,
     ) -> None:
         """Record an audit event without interrupting the main operation."""
+
         if self.audit_log_service is None:
             return
 
@@ -122,15 +66,12 @@ class UserUpdateService:
         except Exception:
             pass
 
-    # ==============================
-    # Build user response
-    # ==============================
-
     async def _build_user_response(
         self,
         user: User,
     ) -> UserResponse:
         """Build a user response including assigned roles."""
+
         if user.id is None:
             raise HTTPException(
                 status_code=500,
@@ -149,24 +90,32 @@ class UserUpdateService:
             created_at=user.created_at,
         )
 
-    # ==============================
-    # Get user by ID
-    # ==============================
+    async def _invalidate_user_cache(
+        self,
+        user_id: int | None,
+        invalidate_statistics: bool = False,
+    ) -> None:
+        """Invalidate cached user data and related search results."""
+
+        await self.redis_cache.delete(f"user:{user_id}")
+        await self.redis_cache.delete_pattern("users:search:*")
+
+        if invalidate_statistics:
+            await self.redis_cache.delete("users:statistics")
 
     async def get_by_id(
         self,
         user_id: int,
     ) -> UserResponse:
-        """Return a user by ID, using Redis when available."""
+        """Retrieve a user by ID using Redis caching."""
+
         cache_key = f"user:{user_id}"
 
-        # Check the shared Redis cache.
         cached_user = await self.redis_cache.get(cache_key)
 
         if cached_user is not None:
             return UserResponse.model_validate(cached_user)
 
-        # Query PostgreSQL on a cache miss.
         user = await self.user_repository.get_by_id(user_id)
 
         if user is None:
@@ -177,17 +126,12 @@ class UserUpdateService:
 
         response = await self._build_user_response(user)
 
-        # Cache the response.
         await self.redis_cache.set(
             cache_key,
             response.model_dump(mode="json"),
         )
 
         return response
-
-    # ==============================
-    # Update user data
-    # ==============================
 
     async def _update_user(
         self,
@@ -200,13 +144,12 @@ class UserUpdateService:
     ) -> User:
         """Apply validated changes to a user model."""
 
-        # Update username.
         if username is not None:
             username = self.normalizer.normalize_username(username)
 
             if username != user.username:
-                existing_user = (
-                    await self.user_repository.get_by_username(username)
+                existing_user = await self.user_repository.get_by_username(
+                    username
                 )
 
                 if existing_user is not None:
@@ -217,17 +160,15 @@ class UserUpdateService:
 
                 user.username = username
 
-        # Update full name.
         if full_name is not None:
             user.full_name = self.normalizer.normalize_text(full_name)
 
-        # Update email.
         if email is not None:
             email = self.normalizer.normalize_email(email)
 
             if email != str(user.email):
-                existing_user = (
-                    await self.user_repository.get_by_email(email)
+                existing_user = await self.user_repository.get_by_email(
+                    email
                 )
 
                 if existing_user is not None:
@@ -238,21 +179,15 @@ class UserUpdateService:
 
                 user.email = email
 
-        # Update password.
         if password is not None:
             user.password_hash = self.password_manager.hash_password(
                 password
             )
 
-        # Update account status.
         if is_active is not None:
             user.is_active = is_active
 
         return user
-
-    # ==============================
-    # Search users with pagination
-    # ==============================
 
     async def search(
         self,
@@ -262,7 +197,6 @@ class UserUpdateService:
     ) -> UserListResponse:
         """Search users with pagination and Redis caching."""
 
-        # Validate pagination parameters.
         if page < 1:
             raise HTTPException(
                 status_code=400,
@@ -281,35 +215,22 @@ class UserUpdateService:
                 detail="Page size cannot exceed 100",
             )
 
-        # Normalize search text.
-        if query is not None:
-            query = self.normalizer.normalize_text(query)
+        query = self.normalizer.normalize_text(query) if query else None
+        query = query or None
 
-            if not query:
-                query = None
+        cache_key = f"users:search:{query or 'all'}:{page}:{page_size}"
 
-        # Build a cache key from the search parameters.
-        cache_key = (
-            f"users:search:"
-            f"{query or 'all'}:"
-            f"{page}:"
-            f"{page_size}"
-        )
-
-        # Check Redis before querying PostgreSQL.
         cached_result = await self.redis_cache.get(cache_key)
 
         if cached_result is not None:
             return UserListResponse.model_validate(cached_result)
 
-        # Query PostgreSQL.
         users, total = await self.user_repository.search(
             query=query,
             page=page,
             page_size=page_size,
         )
 
-        # Build the response items.
         items = [
             UserListItem(
                 id=user.id,
@@ -330,17 +251,12 @@ class UserUpdateService:
             pages=ceil(total / page_size),
         )
 
-        # Cache the paginated result.
         await self.redis_cache.set(
             cache_key,
             response.model_dump(mode="json"),
         )
 
         return response
-
-    # ==============================
-    # Administrator user update
-    # ==============================
 
     async def update_by_admin(
         self,
@@ -349,8 +265,8 @@ class UserUpdateService:
         data: UserAdminUpdate,
     ) -> UserResponse:
         """Update a user account using administrator privileges."""
+
         try:
-            # Prevent administrators from updating their own account.
             if admin_id == user_id:
                 await self._audit(
                     user_id=admin_id,
@@ -367,7 +283,6 @@ class UserUpdateService:
                     detail="Administrator cannot update themselves",
                 )
 
-            # Find the target user.
             user = await self.user_repository.get_by_id(user_id)
 
             if user is None:
@@ -388,26 +303,22 @@ class UserUpdateService:
 
             old_is_active = user.is_active
 
-            # Update the user's basic information.
             user = await self._update_user(
                 user=user,
                 username=data.username,
                 full_name=data.full_name,
-                email=(
-                    str(data.email)
-                    if data.email is not None
-                    else None
-                ),
+                email=str(data.email) if data.email is not None else None,
                 password=data.password,
                 is_active=data.is_active,
             )
 
-            # Update user roles when requested.
             if data.roles is not None:
-                role_names = [
-                    role.strip().lower()
-                    for role in data.roles
-                ]
+                role_names = list(
+                    dict.fromkeys(
+                        role.strip().lower()
+                        for role in data.roles
+                    )
+                )
 
                 if not role_names:
                     await self._audit(
@@ -425,8 +336,6 @@ class UserUpdateService:
                         status_code=400,
                         detail="At least one role is required",
                     )
-
-                role_names = list(dict.fromkeys(role_names))
 
                 roles = await self.role_repository.get_by_names(
                     role_names
@@ -458,10 +367,7 @@ class UserUpdateService:
 
                     raise HTTPException(
                         status_code=404,
-                        detail=(
-                            "Roles not found: "
-                            + ", ".join(missing_roles)
-                        ),
+                        detail=f"Roles not found: {', '.join(missing_roles)}",
                     )
 
                 role_ids = [
@@ -475,49 +381,31 @@ class UserUpdateService:
                     role_ids=role_ids,
                 )
 
-            # Save the updated user.
             user = await self.user_repository.update(user)
             await self.user_repository.commit()
 
-            # Invalidate cached user data and searches.
-            await self.redis_cache.delete(f"user:{user.id}")
-            await self.redis_cache.delete_pattern("users:search:*")
+            await self._invalidate_user_cache(
+                user.id,
+                invalidate_statistics=(
+                    data.is_active is not None
+                    and old_is_active != user.is_active
+                ),
+            )
 
-            # Invalidate statistics when the account status changes.
-            if (
-                data.is_active is not None
-                and old_is_active != user.is_active
-            ):
-                await self.redis_cache.delete("users:statistics")
-
-            # Record the successful update.
             await self._audit(
                 user_id=admin_id,
                 action=AuditAction.ADMIN_UPDATE_USER,
-                description=(
-                    f"Administrator updated user "
-                    f"'{user.username}'"
-                ),
-                success=True,
+                description=f"Administrator updated user '{user.username}'",
             )
 
-            # Record role changes.
             if data.roles is not None:
                 await self._audit(
                     user_id=admin_id,
                     action=AuditAction.CHANGE_ROLE,
-                    description=(
-                        f"Administrator changed roles "
-                        f"for user '{user.username}'"
-                    ),
-                    success=True,
+                    description=f"Administrator changed roles for user '{user.username}'",
                 )
 
-            # Record account status changes.
-            if (
-                data.is_active is not None
-                and old_is_active != user.is_active
-            ):
+            if data.is_active is not None and old_is_active != user.is_active:
                 action = (
                     AuditAction.ACCOUNT_ACTIVATED
                     if user.is_active
@@ -531,19 +419,13 @@ class UserUpdateService:
                         f"Administrator changed account "
                         f"status for user '{user.username}'"
                     ),
-                    success=True,
                 )
 
-            # Record password changes.
             if data.password is not None:
                 await self._audit(
                     user_id=admin_id,
                     action=AuditAction.CHANGE_PASSWORD,
-                    description=(
-                        f"Administrator changed password "
-                        f"for user '{user.username}'"
-                    ),
-                    success=True,
+                    description=f"Administrator changed password for user '{user.username}'",
                 )
 
             return await self._build_user_response(user)
@@ -569,18 +451,14 @@ class UserUpdateService:
                 detail="Failed to update user",
             ) from None
 
-    # ==============================
-    # Self profile update
-    # ==============================
-
     async def update_self(
         self,
         user_id: int,
         data: UserSelfUpdate,
     ) -> UserResponse:
         """Update the authenticated user's own profile."""
+
         try:
-            # Find the current user.
             user = await self.user_repository.get_by_id(user_id)
 
             if user is None:
@@ -596,7 +474,6 @@ class UserUpdateService:
                     detail="User not found",
                 )
 
-            # Verify the current password when changing the password.
             if data.password is not None:
                 if data.current_password is None:
                     await self._audit(
@@ -614,11 +491,9 @@ class UserUpdateService:
                         detail="Current password is required",
                     )
 
-                password_valid = (
-                    await self.password_manager.verify_password(
-                        data.current_password,
-                        user.password_hash,
-                    )
+                password_valid = await self.password_manager.verify_password(
+                    data.current_password,
+                    user.password_hash,
                 )
 
                 if not password_valid:
@@ -637,46 +512,30 @@ class UserUpdateService:
                         detail="Current password is incorrect",
                     )
 
-            # Update the user's profile.
             user = await self._update_user(
                 user=user,
                 username=data.username,
                 full_name=data.full_name,
-                email=(
-                    str(data.email)
-                    if data.email is not None
-                    else None
-                ),
+                email=str(data.email) if data.email is not None else None,
                 password=data.password,
             )
 
-            # Save the updated user.
             user = await self.user_repository.update(user)
             await self.user_repository.commit()
 
-            # Invalidate cached user data and searches.
-            await self.redis_cache.delete(f"user:{user.id}")
-            await self.redis_cache.delete_pattern("users:search:*")
+            await self._invalidate_user_cache(user.id)
 
-            # Record the successful update.
             await self._audit(
                 user_id=user.id,
                 action=AuditAction.UPDATE_SELF,
-                description=(
-                    f"User '{user.username}' updated own profile"
-                ),
-                success=True,
+                description=f"User '{user.username}' updated own profile",
             )
 
-            # Record password changes.
             if data.password is not None:
                 await self._audit(
                     user_id=user.id,
                     action=AuditAction.CHANGE_PASSWORD,
-                    description=(
-                        f"User '{user.username}' changed own password"
-                    ),
-                    success=True,
+                    description=f"User '{user.username}' changed own password",
                 )
 
             return await self._build_user_response(user)
@@ -690,9 +549,7 @@ class UserUpdateService:
             await self._audit(
                 user_id=user_id,
                 action=AuditAction.UPDATE_SELF,
-                description=(
-                    "User update failed because of an unexpected error"
-                ),
+                description="User update failed because of an unexpected error",
                 success=False,
             )
 
@@ -701,21 +558,16 @@ class UserUpdateService:
                 detail="Failed to update user",
             ) from None
 
-    # ==============================
-    # User statistics
-    # ==============================
-
     async def get_statistics(self) -> UserStatisticsResponse:
-        """Return total, active, and blocked user statistics."""
+        """Retrieve total, active, and blocked user statistics."""
+
         cache_key = "users:statistics"
 
-        # Check Redis before querying PostgreSQL.
         cached_result = await self.redis_cache.get(cache_key)
 
         if cached_result is not None:
             return UserStatisticsResponse.model_validate(cached_result)
 
-        # Query PostgreSQL.
         statistics = await self.user_repository.get_statistics()
 
         response = UserStatisticsResponse(
@@ -724,7 +576,6 @@ class UserUpdateService:
             blocked=statistics["blocked"],
         )
 
-        # Cache statistics for a short period.
         await self.redis_cache.set(
             cache_key,
             response.model_dump(mode="json"),
@@ -733,22 +584,16 @@ class UserUpdateService:
 
         return response
 
-    # ==============================
-    # User registration statistics
-    # ==============================
-
     async def get_registration_statistics(
         self,
         year: int | None = None,
     ) -> UserRegistrationStatisticsResponse:
-        """Return monthly user registration statistics."""
-        # Use the current year when none is specified.
-        if year is None:
-            year = datetime.now().year
+        """Retrieve monthly user registration statistics."""
+
+        year = year or datetime.now().year
 
         cache_key = f"users:registrations:{year}"
 
-        # Check Redis before querying PostgreSQL.
         cached_result = await self.redis_cache.get(cache_key)
 
         if cached_result is not None:
@@ -756,11 +601,8 @@ class UserUpdateService:
                 cached_result
             )
 
-        # Query PostgreSQL.
-        statistics = (
-            await self.user_repository.get_registration_statistics(
-                year=year,
-            )
+        statistics = await self.user_repository.get_registration_statistics(
+            year=year,
         )
 
         items = [
@@ -776,7 +618,6 @@ class UserUpdateService:
             items=items,
         )
 
-        # Cache the result for five minutes.
         await self.redis_cache.set(
             cache_key,
             response.model_dump(mode="json"),
