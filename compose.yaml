@@ -1,57 +1,17 @@
+# ==============================
+# Project Configuration
+# ==============================
+
+name: meridian
+
+
 services:
-  postgres:
-    image: postgres:18
-    restart: unless-stopped
 
-    environment:
-      POSTGRES_USER: "${POSTGRES_USER:?Set POSTGRES_USER in .env}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
-      POSTGRES_DB: "${POSTGRES_DB:?Set POSTGRES_DB in .env}"
+  # ==============================
+  # Meridian API
+  # ==============================
 
-    ports:
-      - "5432:5432"
-
-    volumes:
-      - postgres_data:/var/lib/postgresql
-
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-    networks:
-      back_end:
-        aliases:
-          - meridian-postgres
-
-  redis:
-    image: redis:8
-    restart: unless-stopped
-
-    command:
-      - redis-server
-      - --appendonly
-      - "yes"
-
-    ports:
-      - "6379:6379"
-
-    volumes:
-      - redis_data:/data
-
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-    networks:
-      back_end:
-        aliases:
-          - meridian-redis
-
-  api:
+  meridian:
     build:
       context: .
       dockerfile: Dockerfile
@@ -65,9 +25,9 @@ services:
       - "8000:8000"
 
     depends_on:
-      postgres:
+      meridian_db:
         condition: service_healthy
-      redis:
+      meridian_redis:
         condition: service_healthy
 
     healthcheck:
@@ -88,8 +48,87 @@ services:
         aliases:
           - meridian-api
 
-  pgadmin:
+
+  # ==============================
+  # PostgreSQL
+  # ==============================
+
+  meridian_db:
+    image: postgres:18
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:?Set POSTGRES_USER in .env}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      POSTGRES_DB: "${POSTGRES_DB:?Set POSTGRES_DB in .env}"
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      back_end:
+        aliases:
+          - meridian-postgres
+
+
+  # ==============================
+  # Redis
+  # ==============================
+
+  meridian_redis:
+    image: redis:8
+
+    restart: unless-stopped
+
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+
+    ports:
+      - "6379:6379"
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "redis-cli",
+          "ping"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      back_end:
+        aliases:
+          - meridian-redis
+
+
+  # ==============================
+  # pgAdmin
+  # ==============================
+
+  meridian_pgadmin:
     image: dpage/pgadmin4:latest
+
     restart: unless-stopped
 
     environment:
@@ -103,18 +142,26 @@ services:
       - pgadmin_data:/var/lib/pgadmin
 
     depends_on:
-      postgres:
+      meridian_db:
         condition: service_healthy
 
     networks:
       - back_end
 
 
+# ==============================
+# Persistent Volumes
+# ==============================
+
 volumes:
   postgres_data:
   redis_data:
   pgadmin_data:
 
+
+# ==============================
+# External Network
+# ==============================
 
 networks:
   back_end:
